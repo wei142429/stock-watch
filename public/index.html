@@ -1,0 +1,51 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1220"><title>盯盘 · 选股名单</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:#0b1220;color:#e8edf5;padding:12px 12px 40px}
+h1{font-size:20px;margin:4px 0}.sub{color:#93a4bd;font-size:13px;line-height:1.5}
+.bar{position:sticky;top:0;background:#0b1220;padding:8px 0;z-index:2;display:flex;gap:8px;align-items:center;justify-content:space-between}
+button{min-height:44px;padding:0 18px;border:0;border-radius:10px;background:#2563eb;color:#fff;font-size:16px}
+.banner{background:#3a2b00;border:1px solid #a97b00;border-radius:12px;padding:10px 12px;margin:10px 0;font-size:14px;line-height:1.6}
+.idx{display:flex;gap:8px;margin:10px 0}.idx div{flex:1;background:#141d30;border-radius:12px;padding:10px;text-align:center}
+.idx b{display:block;font-size:18px}.up{color:#ff5a5a}.down{color:#2ecc71}.flat{color:#93a4bd}
+h2{font-size:16px;margin:18px 0 8px;color:#c7d3e6}
+.card{background:#141d30;border-radius:14px;padding:14px;margin:10px 0;border-left:6px solid #666}
+.card.trial{border-left-color:#2ecc71}.card.watch{border-left-color:#f5b301}.card.reject{border-left-color:#8a94a6;opacity:.85}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.name{font-size:18px;font-weight:700}.code{color:#93a4bd;font-size:13px}
+.price{font-size:28px;font-weight:800}.pct{font-size:16px;font-weight:700}
+.tag{display:inline-block;padding:2px 10px;border-radius:999px;font-size:13px;font-weight:700;margin:6px 6px 0 0}
+.trial .tag{background:#0d3b24;color:#2ecc71}.watch .tag{background:#3a2b00;color:#f5b301}.reject .tag{background:#2a3040;color:#aab4c6}
+.warn{background:#3a1400;color:#ff9f43}.meta{color:#aebbd2;font-size:14px;line-height:1.7;margin-top:6px}
+.stale{opacity:.55}.foot{color:#7d8da6;font-size:12px;line-height:1.7;margin-top:20px}
+.alert{background:#4a0d0d;border:1px solid #ff5a5a;border-radius:12px;padding:10px 12px;margin:10px 0;font-weight:700}
+</style></head><body>
+<div class="bar"><div><h1>盯盘 · 选股名单</h1><div class="sub" id="stamp">加载中…</div></div><button onclick="load(true)">刷新</button></div>
+<div class="banner" id="banner"></div><div id="alerts"></div><div class="idx" id="idx"></div><div id="list"></div>
+<div class="foot">集体论证观察名单，非荐股、不承诺收益、不自动下单，买卖 wei 本人执行。免费行情可能延迟，以券商行情为准。A稳健试：单票≤5000元、只持1只、累计亏1500元停试、亏了不补。策略每天收盘复盘后改写，名单以最新快照为准。</div>
+<script>
+const $=id=>document.getElementById(id);
+const cls=p=>p==null?'flat':p>0?'up':p<0?'down':'flat';
+const fmt=(n,d=2)=>n==null?'—':Number(n).toFixed(d);
+const board=c=>/^(300|301|688)/.test(c)?'20%板·波动放大':'主板10%';
+async function load(manual){
+ try{
+  const r=await fetch('/api/state',{cache:'no-store'});const s=await r.json();
+  const snap=s.snapshot,age=s.quote_at?(Date.now()-new Date(s.quote_at))/1000:1e9,stale=age>180;
+  $('stamp').textContent='名单数据截止 '+(snap.data_cutoff||'—')+' · 行情 '+(s.quote_at?new Date(s.quote_at).toLocaleTimeString('zh-CN'):'未取到')+(stale?'（已过期，勿据此下单）':'')+' · 每20秒自动刷新';
+  $('banner').textContent=snap.note||'';
+  $('alerts').innerHTML=(s.alerts||[]).map(a=>`<div class="alert">⚠ ${a.name} ${a.code} ${a.type==='stop'?'触及止损':a.type==='take'?'触及止盈':'异动 '+a.pct+'%'} 现价 ${fmt(a.price)}</div>`).join('');
+  $('idx').innerHTML=(snap.watch_extra||[]).map(w=>{const q=s.quotes[w.code];return `<div>${w.name}<b class="${cls(q&&q.pct)}">${q?fmt(q.price):'—'}</b><span class="${cls(q&&q.pct)}">${q?(q.pct>0?'+':'')+fmt(q.pct)+'%':''}</span></div>`}).join('');
+  $('list').innerHTML=(snap.batches||[]).map(b=>`<h2>${b.label}</h2>`+((b.picks||[]).length?b.picks.map(p=>{
+    const q=s.quotes[p.code],price=q&&q.price;
+    const dStop=price&&p.stop?((price-p.stop)/price*100):null,dTake=price&&p.take?((p.take-price)/price*100):null;
+    const over=price&&price*100>5000;
+    return `<div class="card ${p.status} ${stale?'stale':''}"><div class="row"><div><span class="name">${p.rank}. ${p.name}</span> <span class="code">${p.code} · ${board(p.code)}</span></div>
+    <div style="text-align:right"><div class="price ${cls(q&&q.pct)}">${fmt(price)}</div><div class="pct ${cls(q&&q.pct)}">${q?(q.pct>0?'+':'')+fmt(q.pct)+'%':'行情未取到'}</div></div></div>
+    <span class="tag">${p.status_text}</span>${over?'<span class="tag warn">一手超5000·超A稳健上限</span>':''}
+    <div class="meta">入选价 ${fmt(p.pick_price)} · 止损 ${fmt(p.stop)}${dStop!=null?'（距 '+fmt(dStop,1)+'%）':''} · 止盈 ${fmt(p.take)}${dTake!=null?'（距 '+fmt(dTake,1)+'%）':''}<br>投票 ${p.vote||'—'} · ${p.reason||''}${q&&q.date?'<br>行情时间 '+q.date+' '+q.time:''}</div></div>`}).join(''):'<div class="card">本轮0只合格，空名单不凑数。</div>')).join('');
+ }catch(e){$('stamp').textContent='刷新失败：'+e.message+'（20秒后重试）'}
+}
+load();setInterval(load,20000);
+</script></body></html>
